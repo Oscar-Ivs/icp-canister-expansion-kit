@@ -45,6 +45,8 @@ Use synthetic data. The dashboard runs as a single test owner on loopback. Stop 
 
 If you see **Connection pending**, select **Resume checks** first. If another dashboard action is still running, wait for it to finish and refresh the state.
 
+An old tab also becomes stale if the coordinator is upgraded while writes are paused. The generation advances even when the writer stays the same. Review the current writer before selecting **Reopen writes** again. The [PocketIC test](test/routing.test.mjs) covers this case with no switch pending.
+
 ## Try an interrupted installation
 
 ```sh
