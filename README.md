@@ -7,6 +7,8 @@
 
 This Motoko example is for Internet Computer developers who want to expand storage without moving existing records. A local dashboard runs the whole flow on disposable PocketIC canisters. You can even interrupt the connection after installation and finish it later.
 
+![After the switch, note 1 stays on canister 1 and new notes go to canister 2. The handover checks the target, installs and verifies the store, returns control and switches writers.](docs/expansion.svg)
+
 ## Try it
 
 Use Node.js 24, npm and Git on Linux or macOS. The install downloads pinned development dependencies and the PocketIC 16.0.0 server. No wallet, tokens, dfx installation or mainnet access required.

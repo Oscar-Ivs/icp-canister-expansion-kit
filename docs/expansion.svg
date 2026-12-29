@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">ICP Canister Expansion Kit — routing after a switch</title>
+  <desc id="desc">A Motoko coordinator reads note 1 from the original storage canister. New notes go to a second, prepared storage canister. Connecting checks the target, installs the store, verifies it, returns control to the owner and switches the writer. Existing records stay in place.</desc>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="#f8fbfb"/><stop offset="1" stop-color="#ecf6f2"/>
+    </linearGradient>
+    <linearGradient id="dark" x2="1" y2=".7">
+      <stop stop-color="#193f4e"/><stop offset="1" stop-color="#102c37"/>
+    </linearGradient>
+    <linearGradient id="blue">
+      <stop stop-color="#50789d"/><stop offset=".34" stop-color="#749ab9"/><stop offset="1" stop-color="#2e5376"/>
+    </linearGradient>
+    <linearGradient id="green">
+      <stop stop-color="#06795f"/><stop offset=".34" stop-color="#1aab89"/><stop offset="1" stop-color="#08634f"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="#bfd6d1"/>
+    </pattern>
+    <g id="disc">
+      <path d="M0 0v26a63 22 0 0 0 126 0V0Z"/>
+      <ellipse cx="63" cy="0" rx="63" ry="22" fill="currentColor"/>
+      <circle cx="21" cy="29" r="3.5" fill="#fff"/>
+      <circle cx="34" cy="33" r="3.5" fill="#fff" opacity=".55"/>
+    </g>
+  </defs>
+  <rect width="1600" height="900" rx="26" fill="url(#surface)"/>
+  <rect y="227" width="1600" height="475" fill="url(#dots)" opacity=".65"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#122f3b">
+    <g transform="translate(74 50)">
+      <rect width="46" height="46" rx="13" fill="#152f38"/>
+      <path d="M8 30l15 8 15-8M8 23l15 8 15-8" stroke="#72e0c0" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+      <path d="M8 16l15-8 15 8-15 8z" fill="#fff"/>
+    </g>
+    <text x="139" y="82" font-size="27" font-weight="700">ICP Canister Expansion Kit</text>
+    <text x="1526" y="82" font-size="25" font-weight="700" text-anchor="end" fill="#397165">Motoko   /   PocketIC</text>
+    <text x="72" y="183" font-size="67" font-weight="700" letter-spacing="-2">Add storage without moving existing data</text>
+
+    <!-- The two routes start at different rows of the same coordinator. -->
+    <path d="M615 441H704Q729 441 729 416V374Q729 349 754 349H921" stroke="#4e7598" stroke-width="7" fill="none"/>
+    <path d="M914 334l26 15-26 15Z" fill="#4e7598"/>
+    <path d="M615 555H704Q729 555 729 580V584Q729 609 754 609H921" stroke="#008162" stroke-width="7" fill="none"/>
+    <path d="M914 594l26 15-26 15Z" fill="#008162"/>
+    <text x="820" y="322" fill="#3e6081" font-size="26" font-weight="700" text-anchor="middle">Read</text>
+    <text x="820" y="580" fill="#076955" font-size="26" font-weight="700" text-anchor="middle">Write</text>
+
+    <g transform="translate(74 279)">
+      <rect width="545" height="370" rx="29" fill="url(#dark)"/>
+      <text x="38" y="70" fill="white" font-size="41" font-weight="700">Coordinator</text>
+      <path d="M38 103H507M38 217H507" stroke="#51717d" stroke-width="1.8"/>
+      <g fill="none" stroke-linejoin="round" stroke-width="3">
+        <path d="M44 140h28l13 13v34H44ZM71 140v15h13M54 164h21m-21 10h17" stroke="#b7d7f6"/>
+        <path d="M44 253h28l13 13v34H44ZM71 253v15h13M55 279h19m-9-9v18" stroke="#72e0c0"/>
+      </g>
+      <g fill="white" font-weight="700" font-size="34">
+        <text x="113" y="156">Read note 1</text>
+        <text x="113" y="270">Save note 2</text>
+      </g>
+      <g font-size="26" fill="#c8dce4">
+        <text x="113" y="191">Use the recorded location</text>
+        <text x="113" y="305">Use the current writer</text>
+      </g>
+      <circle cx="545" cy="162" r="10" fill="#a9ccee" stroke="#183c4a" stroke-width="4"/>
+      <circle cx="545" cy="276" r="10" fill="#72e0c0" stroke="#183c4a" stroke-width="4"/>
+    </g>
+    <g transform="translate(949 243)">
+      <rect width="577" height="210" rx="28" fill="white" stroke="#b6cde0" stroke-width="2"/>
+      <g transform="translate(40 67)" color="#c0d9ed" fill="url(#blue)">
+        <use href="#disc" y="63"/><use href="#disc" y="31.5"/><use href="#disc"/>
+      </g>
+      <text x="204" y="60" fill="#416988" font-size="21" font-weight="700" letter-spacing="2.5">ORIGINAL STORE</text>
+      <text x="204" y="117" font-size="42" font-weight="700">Canister 1</text>
+      <text x="204" y="163" font-size="29" fill="#426074">Note 1 stays here</text>
+    </g>
+    <g transform="translate(949 494)">
+      <rect width="577" height="210" rx="28" fill="#dcf8ec" stroke="#6fc2a6" stroke-width="2"/>
+      <g transform="translate(40 67)" color="#80e4c2" fill="url(#green)">
+        <use href="#disc" y="63"/><use href="#disc" y="31.5"/><use href="#disc"/>
+      </g>
+      <text x="204" y="60" fill="#00694f" font-size="21" font-weight="700" letter-spacing="2.5">ACTIVE WRITER</text>
+      <text x="204" y="117" font-size="42" font-weight="700">Canister 2</text>
+      <text x="204" y="163" font-size="29" fill="#145745">Note 2 starts here</text>
+    </g>
+
+    <path d="M74 752H1526" stroke="#b5cfc9" stroke-width="2"/>
+    <rect x="74" y="791" width="299" height="67" rx="15" fill="#006b56"/>
+    <text x="223" y="834" text-anchor="middle" fill="#fff" font-weight="700" font-size="28">Connect canister</text>
+    <g font-size="27" font-weight="700">
+      <text x="415" y="834">Check target</text>
+      <text x="649" y="834">Install</text>
+      <text x="835" y="834">Verify</text>
+      <text x="1022" y="834">Return control</text>
+      <text x="1316" y="834">Switch writer</text>
+    </g>
+    <path d="M599 824h24m-10-10 10 10-10 10M763 824h24m-10-10 10 10-10 10M948 824h24m-10-10 10 10-10 10M1238 824h24m-10-10 10 10-10 10" stroke="#14816b" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
