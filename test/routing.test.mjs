@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { IDL } from '@icp-sdk/core/candid';
 import { Principal } from '@icp-sdk/core/principal';
-import { local, setup } from '../tools/kit.mjs';
+import { coordinatorIDL, local, setup } from '../tools/kit.mjs';
 
 function scenario(name, run) {
   test(name, () => local(async pic => run(await setup(pic), pic)));
@@ -62,7 +62,8 @@ scenario('upgrade between installation and handback preserves the pending target
     assert.deepEqual(ids(pending.pending), ids([next]));
     assert.deepEqual(ids(pending.writer), ids([first]));
     denied(await api.begin(await prepare(), pending.generation));
-    denied(await api.reopen(pending.generation));
+    assert.match((await api.reopen(pending.generation)).err, /pending.*resume checks/i);
+    assert.match((await api.reopen(pending.generation - 1n)).err, /generation changed.*pending/i);
     denied(await api.write('Too early'));
     denied(await api.resume(first));
     ok(await api.resume(next));
@@ -72,6 +73,7 @@ scenario('upgrade between installation and handback preserves the pending target
     assert.deepEqual(ids(switched.writer), ids([next]));
     assert.deepEqual(ids(await pic.getControllers(next)), ids([owner]));
     assert.equal(switched.held, true);
+    assert.match((await api.reopen(pending.generation)).err, /generation changed.*review/i);
     denied(await api.write('Still too early'));
     assert.equal(ok(await api.read(note)), 'Keep this');
     ok(await api.reopen(switched.generation));
@@ -86,12 +88,33 @@ scenario('a maintenance hold invalidates a previously reviewed generation',
     const { generation } = await api.state();
     ok(await api.hold());
     denied(await api.begin(target, generation));
-    denied(await api.reopen(generation));
+    assert.match((await api.reopen(generation)).err, /generation changed.*review/i);
     const held = await api.state();
     assert.equal(held.held, true);
     assert.deepEqual(held.pending, []);
     assert.equal((await pic.canisterStatus({ canisterId: target, sender: owner })).moduleHash, null);
     ok(await api.reopen(held.generation));
+    const open = await api.state();
+    assert.match((await api.reopen(open.generation)).err, /already open/i);
+    assert.deepEqual(await api.state(), open);
+  });
+
+scenario('a renewed hold during the live writer check invalidates the old approval',
+  async ({ api, coordinator, owner, prepare, connect }, pic) => {
+    ok(await connect(await prepare()));
+    const generation = ok(await api.hold());
+    const queued = pic.createDeferredActor({ canisterId: coordinator, idlFactory: coordinatorIDL, sender: owner });
+    // Queue both calls before advancing the replica. Reopen yields to the writer check.
+    const finish = await queued.reopen(generation);
+    const renew = await queued.hold();
+    await pic.tick();
+    const renewed = ok(await renew());
+    assert.equal(renewed, generation + 1n);
+    assert.match((await finish()).err, /generation changed.*review/i);
+    const state = await api.state();
+    assert.equal(state.held, true);
+    assert.equal(state.generation, renewed);
+    ok(await api.reopen(renewed));
   });
 
 scenario('only the owner can write notes, hold intake or add storage',
@@ -101,6 +124,7 @@ scenario('only the owner can write notes, hold intake or add storage',
     const before = await api.state();
     api.setPrincipal(other);
     denied(await api.write('Other user'));
+    assert.equal((await api.reopen(before.generation)).err, 'Owner required');
     denied(await api.hold());
     denied(await api.begin(target, before.generation));
     api.setPrincipal(owner);
@@ -155,7 +179,7 @@ scenario('reopening requires a live writer even when the last check succeeded',
     ok(await connect(canisterId));
     ok(await api.hold());
     await pic.stopCanister({ canisterId, sender: owner });
-    denied(await api.reopen((await api.state()).generation));
+    assert.match((await api.reopen((await api.state()).generation)).err, /writer unavailable/i);
     const state = await api.state();
     assert.equal(state.held, true);
     denied(await api.write('Still held'));

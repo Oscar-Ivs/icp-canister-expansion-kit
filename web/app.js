@@ -68,7 +68,8 @@ function render(readId) {
   connect.querySelector('span').textContent = pending ? 'Resume checks'
     : prepared ? 'Connect canister' : 'Prepare canister';
 
-  byId('destination').textContent = held ? 'Writes are paused.'
+  byId('destination').textContent = pending && held ? 'Select Resume checks before reopening writes.'
+    : held ? 'Writes are paused.'
     : pending ? 'Finish the connection before writing.'
     : writer ? 'This will go to ' + current + '.' : 'Connect a canister first.';
   if (!edited) text.value = 'Sample note ' + (notes.length + 1);

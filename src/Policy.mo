@@ -17,7 +17,17 @@ module {
     ids.size() == 1 and ids[0] == owner and not owner.isAnonymous()
   };
 
+  // A pending connection can also make the caller's generation stale.
+  public func reopenBlocker(held : Bool, expected : Nat, current : Nat, busy : Bool) : ?Text {
+    let stale = expected != current;
+    let change = if (stale) "The generation changed. " else "";
+    if (busy) return ?(change # "A connection is pending. Resume checks before reopening writes.");
+    if (not held) return ?(change # "Writes are already open.");
+    if (stale) return ?(change # "Review the current writer before reopening writes.");
+    null
+  };
+
   public func mayReopen(held : Bool, expected : Nat, current : Nat, busy : Bool) : Bool {
-    held and expected == current and not busy
+    reopenBlocker(held, expected, current, busy) == null
   }
 }

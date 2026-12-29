@@ -19,3 +19,8 @@ assert P.mayReopen(true, 2, 2, false);
 assert not P.mayReopen(true, 2, 3, false);
 assert not P.mayReopen(true, 2, 2, true);
 assert not P.mayReopen(false, 2, 2, false);
+assert P.reopenBlocker(true, 2, 2, false) == null;
+assert P.reopenBlocker(true, 2, 3, false) == ?"The generation changed. Review the current writer before reopening writes.";
+assert P.reopenBlocker(true, 2, 2, true) == ?"A connection is pending. Resume checks before reopening writes.";
+assert P.reopenBlocker(true, 2, 3, true) == ?"The generation changed. A connection is pending. Resume checks before reopening writes.";
+assert P.reopenBlocker(false, 2, 2, false) == ?"Writes are already open.";
