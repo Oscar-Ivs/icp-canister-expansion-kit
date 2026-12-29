@@ -125,3 +125,6 @@ footer.row { flex-wrap: wrap; padding: 1.5rem .15rem; }
   .brand { max-width: 155px; }
   .local { white-space: normal; }
 }
+.checks { padding: clamp(1.2rem, 3vw, 2rem); margin-top: 1.25rem; }
+#stores { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; }
+#sample:not(:empty) { margin-top: 1rem; color: var(--sea); font-weight: 600; }

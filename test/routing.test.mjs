@@ -64,7 +64,8 @@ scenario('upgrade between installation and handback preserves the pending target
     denied(await api.begin(await prepare(), pending.generation));
     denied(await api.reopen(pending.generation));
     denied(await api.write('Too early'));
-    ok(await api.resume());
+    denied(await api.resume(first));
+    ok(await api.resume(next));
 
     const switched = await api.state();
     assert.deepEqual(switched.pending, []);
@@ -132,11 +133,14 @@ scenario('preflight leaves stopped, underfunded or unexpectedly controlled targe
     const underfunded = await pic.createCanister({
       sender: owner, controllers: [owner, coordinator], cycles: 500_000_000_000n
     });
+    const tight = await pic.createCanister({
+      sender: owner, controllers: [owner, coordinator], cycles: 1_100_000_000_000n
+    });
     await pic.stopCanister({ canisterId: stopped, sender: owner });
     await pic.updateCanisterSettings({
       canisterId: extra, sender: owner, controllers: [owner, coordinator, other]
     });
-    for (const canisterId of [stopped, underfunded, extra]) {
+    for (const canisterId of [stopped, underfunded, tight, extra]) {
       denied(await connect(canisterId));
       assert.equal((await pic.canisterStatus({ canisterId, sender: owner })).moduleHash, null);
       assert.deepEqual((await api.state()).pending, []);
@@ -168,8 +172,9 @@ scenario('two plans reviewed at the same generation cannot both install',
     assert.equal(results.filter(r => 'ok' in r).length, 1);
     const loser = targets[results.findIndex(r => 'err' in r)];
     assert.equal((await pic.canisterStatus({ canisterId: loser, sender: owner })).moduleHash, null);
-    ok(await api.resume());
-    denied(await api.resume());
+    const winner = targets[results.findIndex(r => 'ok' in r)];
+    ok(await api.resume(winner));
+    denied(await api.resume(winner));
     assert.equal((await api.state()).stores.length, 1);
   });
 
@@ -183,7 +188,7 @@ scenario('a lost handback acknowledgement can be reconciled without reinstalling
     // records completion. Its only surviving role is as the store's router.
     await pic.updateCanisterSettings({ ...options, controllers: [owner] });
     await upgrade();
-    ok(await api.resume());
+    ok(await api.resume(canisterId));
     assert.deepEqual((await pic.canisterStatus(options)).moduleHash, original.moduleHash);
     const id = ok(await api.write('After handback'));
     assert.equal(ok(await api.read(id)), 'After handback');
@@ -196,10 +201,27 @@ scenario('a changed controller set blocks activation and a fresh check can recov
     const controllers = [owner, coordinator];
     const update = list => pic.updateCanisterSettings({ canisterId, sender: owner, controllers: list });
     await update([...controllers, other]);
-    denied(await api.resume());
+    denied(await api.resume(canisterId));
     assert.deepEqual((await api.state()).writer, []);
     assert.deepEqual(ids((await api.state()).pending), ids([canisterId]));
     await update(controllers);
-    ok(await api.resume());
+    ok(await api.resume(canisterId));
     assert.deepEqual(ids(await pic.getControllers(canisterId)), ids([owner]));
+  });
+
+scenario('on-demand checks cover historical stores and reject unknown IDs',
+  async ({ api, owner, prepare, connect }, pic) => {
+    const first = await prepare();
+    const second = await prepare();
+    denied(await api.checkStore(first));
+    ok(await connect(first));
+    ok(await api.write('One'));
+    ok(await connect(second));
+    const old = ok(await api.checkStore(first));
+    assert.equal(old.count, 1n);
+    assert.ok(old.cycles > 0n);
+    assert.equal(ok(await api.checkStore(second)).count, 0n);
+    await pic.stopCanister({ canisterId: first, sender: owner });
+    denied(await api.checkStore(first));
+    assert.equal(ok(await api.checkStore(second)).count, 0n);
   });

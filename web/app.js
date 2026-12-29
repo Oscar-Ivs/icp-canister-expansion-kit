@@ -73,6 +73,14 @@ function render(readId) {
     : writer ? 'This will go to ' + current + '.' : 'Connect a canister first.';
   if (!edited) text.value = 'Sample note ' + (notes.length + 1);
   byId('write').disabled = held || !!pending || !writer || !text.value.trim();
+  byId('stores').replaceChildren(...stores.map(id => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Check ' + storeName(id);
+    button.title = id;
+    button.addEventListener('click', () => run('check', {target: id}));
+    return button;
+  }));
   showNotes(readId);
 }
 
@@ -90,6 +98,7 @@ async function request(action, body) {
 }
 
 const messages = {
+  check: 'Verifying the selected canister…',
   state: 'Checking the local canisters…',
   hold: 'Pausing writes…',
   reopen: 'Checking the writer before reopening…',
@@ -107,13 +116,15 @@ async function run(action, body = {}) {
   text.readOnly = true;
   const error = byId('error');
   const status = byId('status');
+  byId('sample').textContent = '';
   error.hidden = true;
   status.textContent = messages[action];
   try {
     state = await request(action, body);
     if (action === 'write') edited = false;
     render(action === 'read' ? body.id : undefined);
-    status.textContent = action === 'read' ? 'Read note ' + body.id + ' from its original canister.'
+    if (action === 'check') byId('sample').textContent = state.result;
+    status.textContent = action === 'check' ? '' : action === 'read' ? 'Read note ' + body.id + ' from its original canister.'
       : action === 'state' ? '' : state.result || 'Local state updated.';
   } catch (problem) {
     status.textContent = '';

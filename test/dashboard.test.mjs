@@ -57,6 +57,8 @@ test('Chrome walks through a rotation under hold and reads both notes on mobile'
     await visible('A note on the first canister.');
     await click('Read note 2');
     await page.locator('output', { hasText: 'New destination' }).waitFor();
+    await click('Check Canister 1');
+    await page.locator('#sample', { hasText: 'local cycles remaining' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []);
   } finally {
@@ -64,3 +66,20 @@ test('Chrome walks through a rotation under hold and reads both notes on mobile'
     await close();
   }
 }));
+
+test('interrupted demo resumes only the displayed target and keeps the hold', () =>
+  local(async pic => {
+    const session = await demoSession(pic, true);
+    const before = await session.snapshot();
+    assert.equal(before.held, true);
+    assert.ok(before.pending);
+    await assert.rejects(session.action('resume', { target: before.writer }));
+    await session.action('resume', { target: before.pending });
+    const after = await session.snapshot();
+    assert.equal(after.writer, before.pending);
+    assert.equal(after.held, true);
+    assert.equal(after.pending, null);
+    assert.match(await session.action('check', { target: before.writer }), /1 note .*local cycles/);
+    await session.action('reopen', { generation: after.generation });
+    assert.equal((await session.snapshot()).held, false);
+  }));

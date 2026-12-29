@@ -3,6 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import mo from 'motoko';
 import core from 'motoko/packages/latest/core.json' with { type: 'json' };
 
+// Keep compiler diagnostics readable even when the bundled runtime is minified.
+process.on('uncaughtException', error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
 mo.loadPackage(core);
 mkdirSync('build', { recursive: true });
 function load(path) {

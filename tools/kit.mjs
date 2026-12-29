@@ -12,7 +12,10 @@ export function coordinatorIDL({ IDL: I }) {
   const change = (...args) => I.Func(args, [I.Variant({ ok: Nat, err: Text })], []);
   return I.Service({
     state: I.Func([], [status], ['query']),
-    begin: change(Principal, Nat), resume: change(),
+    checkStore: I.Func([Principal], [I.Variant({
+      ok: Record({ count: Nat, cycles: Nat }), err: Text
+    })], []),
+    begin: change(Principal, Nat), resume: change(Principal),
     hold: change(), reopen: change(Nat), write: change(Text),
     read: I.Func([Nat], [I.Variant({ ok: Text, err: Text })], [])
   });
@@ -50,7 +53,7 @@ export async function setup(pic) {
   const connect = async (target, expected) => {
     const result = await api.begin(target, expected ?? (await api.state()).generation);
     if ('err' in result) return result;
-    return api.resume();
+    return api.resume(target);
   };
   const upgrade = () => pic.upgradeCanister({
     ...options,

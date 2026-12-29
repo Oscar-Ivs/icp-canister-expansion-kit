@@ -15,11 +15,16 @@ function unwrap(reply) {
   return reply.ok;
 }
 
-export async function demoSession(pic) {
+export async function demoSession(pic, interrupted = false) {
   const { api, connect, prepare } = await setup(pic);
   unwrap(await connect(await prepare()));
   unwrap(await api.write('A note on the first canister.'));
   let prepared = await prepare();
+  if (interrupted) {
+    unwrap(await api.hold());
+    unwrap(await api.begin(prepared, (await api.state()).generation));
+    // Leave the installation pending, just as if the caller had closed the tab.
+  }
 
   async function snapshot() {
     const s = await api.state();
@@ -35,6 +40,14 @@ export async function demoSession(pic) {
   async function action(command, body) {
     const s = await snapshot();
     switch (command) {
+      case 'check': {
+        const store = (await api.state()).stores.find(p => name(p) === body.target);
+        if (!store) throw new Error('Choose a connected canister.');
+        const { count, cycles } = unwrap(await api.checkStore(store));
+        return 'Canister ' + (s.stores.indexOf(body.target) + 1) + ' verified · ' +
+          count + (count === 1n ? ' note' : ' notes') + ' · ' +
+          cycles.toLocaleString('en-US') + ' local cycles remaining';
+      }
       case 'connect':
         if (!prepared || s.pending || body.target !== s.prepared || body.generation !== s.generation)
           throw new Error('Target or generation changed. Review the refreshed plan.');
@@ -42,7 +55,8 @@ export async function demoSession(pic) {
         return 'Connected. Temporary controller access removed.';
       case 'resume':
         if (!s.pending || body.target !== s.pending) throw new Error('Review the pending target.');
-        unwrap(await api.resume());
+        if (prepared?.toText() !== s.pending) throw new Error('Local target does not match.');
+        unwrap(await api.resume(prepared));
         return 'Connection verified.';
       case 'prepare':
         if (prepared || s.pending || s.stores.length >= 6) throw new Error('Cannot prepare another target.');

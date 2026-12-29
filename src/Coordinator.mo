@@ -4,7 +4,7 @@ import Image "Image";
 import Policy "Policy";
 
 // All state except the local execution lock survives ordinary upgrades.
-// Only use disposable canisters and a trusted, single owner in this example.
+// Only use disposable canisters and a trusted owner in this example.
 shared ({ caller = installer }) actor class Coordinator() = this {
   let owner = installer;
   assert not owner.isAnonymous();
@@ -39,7 +39,7 @@ shared ({ caller = installer }) actor class Coordinator() = this {
   var held = false;
   var current : ?Receipt = null;
   var pending : ?Receipt = null;
-  var stores : [Principal] = [];
+  var stores : [Receipt] = [];
   var notes : [Note] = [];
   var nextId = 1;
   transient var finishing = false;
@@ -50,12 +50,35 @@ shared ({ caller = installer }) actor class Coordinator() = this {
     await ic.canister_info({ canister_id = id; num_requested_changes = null })
   };
 
+  func registered(id : Principal) : ?Receipt {
+    stores.find(func(r : Receipt) : Bool { r.target == id })
+  };
+
+  // On-demand monitoring. Use the same observations for the explicit reopen.
+  type Sample = { count : Nat; cycles : Nat };
+  func sample(job : Receipt) : async* Result<Sample> {
+    let s = await* info(job.target);
+    if (s.module_hash != ?Image.digest or not Policy.returned(s.controllers, owner))
+      return #err("Store image or controllers changed");
+    let (router, ticket, count, balance) = await worker(job.target).probe();
+    if (router != me() or ticket != job.ticket) return #err("Store binding changed");
+    if (balance < Policy.minimumCycles) return #err("Low cycle balance");
+    #ok({ count; cycles = balance })
+  };
+
+  public shared ({ caller }) func checkStore(id : Principal) : async Result<Sample> {
+    if (caller != owner) return #err("Owner required");
+    let ?job = registered(id) else return #err("Unknown store");
+    try { await* sample(job) } catch _ { #err("Store unavailable") }
+  };
+
   public shared query ({ caller }) func state() : async {
     generation : Nat; held : Bool; writer : ?Principal; stores : [Principal];
     pending : ?Principal; notes : [Note]
   } {
     assert caller == owner;
-    { generation; held; writer = do ? { current!.target }; stores;
+    { generation; held; writer = do ? { current!.target };
+      stores = stores.map(func(r : Receipt) : Principal { r.target });
       pending = do ? { pending!.target }; notes }
   };
 
@@ -63,11 +86,11 @@ shared ({ caller = installer }) actor class Coordinator() = this {
   public shared ({ caller }) func begin(target : Principal, expected : Nat) : async Result<Nat> {
     if (caller != owner) return #err("Owner required");
     if (pending != null or expected != generation) return #err("Refresh the connection plan");
-    if (target == me() or stores.size() >= Policy.maxStores or stores.contains(target))
+    if (target == me() or stores.size() >= Policy.maxStores or registered(target) != null)
       return #err("Invalid target or demo limit reached");
     let s = try { await ic.canister_status({ canister_id = target }) }
       catch _ { return #err("Cannot inspect target") };
-    if (s.status != #running or s.module_hash != null or s.cycles < Policy.minimumCycles or
+    if (s.status != #running or s.module_hash != null or s.cycles < Policy.beforeInstall or
         not Policy.prepared(s.settings.controllers, owner, me()))
       return #err("Expected an empty running target with the approved controllers and funding");
 
@@ -108,7 +131,7 @@ shared ({ caller = installer }) actor class Coordinator() = this {
     if (after.module_hash != ?Image.digest or not Policy.returned(after.controllers, owner))
       return #err("Handback unconfirmed");
     if (pending != ?job) return #err("Connection changed");
-    stores := stores.concat([id]);
+    stores := stores.concat([job]);
     current := ?job;
     pending := null;
     generation += 1;
@@ -116,9 +139,10 @@ shared ({ caller = installer }) actor class Coordinator() = this {
     #ok(generation)
   };
 
-  public shared ({ caller }) func resume() : async Result<Nat> {
+  public shared ({ caller }) func resume(target : Principal) : async Result<Nat> {
     if (caller != owner) return #err("Owner required");
     let ?job = pending else return #err("No pending connection");
+    if (job.target != target) return #err("Pending target changed");
     if (finishing) return #err("Checks already running");
     finishing := true;
     let result = try { await* finish(job) }
@@ -140,11 +164,11 @@ shared ({ caller = installer }) actor class Coordinator() = this {
     func valid() : Bool = Policy.mayReopen(held, expected, generation, pending != null);
     if (not valid()) return #err("Cannot reopen in this state");
     try {
-      let (router, ticket, _, balance) = await worker(job.target).probe();
-      let s = await* info(job.target);
-      if (not valid() or router != me() or ticket != job.ticket or balance < Policy.minimumCycles or
-          s.module_hash != ?Image.digest or not Policy.returned(s.controllers, owner))
-        return #err("Writer or generation changed");
+      switch (await* sample(job)) {
+        case (#err(reason)) return #err(reason);
+        case (#ok(_)) {}
+      };
+      if (not valid()) return #err("Writer or generation changed");
       held := false;
       generation += 1;
       #ok(generation)

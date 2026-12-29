@@ -3,6 +3,8 @@ import Principal "mo:core/Principal";
 module {
   // Synthetic budgets to bound the local demo and keep the dashboard small.
   public let minimumCycles : Nat = 1_000_000_000_000;
+  // Leave a synthetic margin for installation and verification calls.
+  public let beforeInstall : Nat = 1_500_000_000_000;
   public let maxStores : Nat = 6;
   public let maxNotes : Nat = 100;
 
