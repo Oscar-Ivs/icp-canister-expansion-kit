@@ -47,6 +47,31 @@ scenario('new notes change destination while old notes stay on their original ca
     assert.equal(ok(await api.read(a)), 'Before expansion');
   });
 
+scenario('a held coordinator upgrade requires a fresh generation to reopen writes',
+  async ({ api, prepare, connect, upgrade }) => {
+    const writer = await prepare();
+    ok(await connect(writer));
+    const note = ok(await api.write('Before maintenance'));
+    ok(await api.hold());
+    const reviewed = await api.state();
+    await upgrade();
+
+    // Reuse exactly what a tab left open before the upgrade would submit.
+    const stale = await api.reopen(reviewed.generation);
+    const after = await api.state();
+    assert.deepEqual({ reopened: 'ok' in stale, held: after.held }, { reopened: false, held: true });
+    assert.match(stale.err, /generation changed.*review/i);
+    assert.deepEqual(after, { ...reviewed, generation: reviewed.generation + 1n });
+    denied(await api.write('Too early'));
+    assert.equal(ok(await api.read(note)), 'Before maintenance');
+
+    ok(await api.reopen(after.generation));
+    const next = ok(await api.write('After review'));
+    const state = await api.state();
+    assert.deepEqual(state.notes.map(n => n.id), [note, next]);
+    assert.deepEqual(ids(state.notes.map(n => n.home)), ids([writer, writer]));
+  });
+
 scenario('upgrade between installation and handback preserves the pending target and hold',
   async ({ api, prepare, connect, upgrade, owner }, pic) => {
     const first = await prepare();
