@@ -1,0 +1,21 @@
+import P "../src/Policy";
+import Principal "mo:core/Principal";
+
+let a = Principal.fromBlob("\01");
+let b = Principal.fromBlob("\02");
+let c = Principal.fromBlob("\03");
+let anon = Principal.fromText("2vxsx-fae");
+assert P.prepared([a, b], a, b);
+assert P.prepared([b, a], a, b);
+assert not P.prepared([], a, b);
+assert not P.prepared([a, b, c], a, b);
+assert not P.prepared([a, c], a, b);
+assert not P.prepared([a, a], a, a);
+assert not P.prepared([anon, b], anon, b);
+assert P.returned([a], a);
+assert not P.returned([a, b], a);
+assert not P.returned([b], a);
+assert P.mayReopen(true, 2, 2, false);
+assert not P.mayReopen(true, 2, 3, false);
+assert not P.mayReopen(true, 2, 2, true);
+assert not P.mayReopen(false, 2, 2, false);

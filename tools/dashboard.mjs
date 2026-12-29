@@ -1,0 +1,121 @@
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { setup } from './kit.mjs';
+
+const files = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/app.js', ['app.js', 'text/javascript']],
+  ['/style.css', ['style.css', 'text/css']]
+]);
+const name = p => p.toText();
+const first = ps => ps[0]?.toText() ?? null;
+function unwrap(reply) {
+  if ('err' in reply) throw new Error(reply.err);
+  return reply.ok;
+}
+
+export async function demoSession(pic) {
+  const { api, connect, prepare } = await setup(pic);
+  unwrap(await connect(await prepare()));
+  unwrap(await api.write('A note on the first canister.'));
+  let prepared = await prepare();
+
+  async function snapshot() {
+    const s = await api.state();
+    const stores = s.stores.map(name);
+    if (prepared && stores.includes(name(prepared))) prepared = null;
+    return {
+      generation: Number(s.generation), held: s.held, writer: first(s.writer),
+      pending: first(s.pending), prepared: prepared?.toText() ?? null, stores,
+      notes: s.notes.map(n => ({ id: Number(n.id), home: name(n.home) }))
+    };
+  }
+
+  async function action(command, body) {
+    const s = await snapshot();
+    switch (command) {
+      case 'connect':
+        if (!prepared || s.pending || body.target !== s.prepared || body.generation !== s.generation)
+          throw new Error('Target or generation changed. Review the refreshed plan.');
+        unwrap(await connect(prepared, BigInt(body.generation)));
+        return 'Connected. Temporary controller access removed.';
+      case 'resume':
+        if (!s.pending || body.target !== s.pending) throw new Error('Review the pending target.');
+        unwrap(await api.resume());
+        return 'Connection verified.';
+      case 'prepare':
+        if (prepared || s.pending || s.stores.length >= 6) throw new Error('Cannot prepare another target.');
+        prepared = await prepare();
+        return 'Local target ready.';
+      case 'hold':
+        unwrap(await api.hold());
+        return 'New writes paused.';
+      case 'reopen':
+        if (s.generation !== body.generation) throw new Error('The hold changed. Review it again.');
+        unwrap(await api.reopen(BigInt(body.generation)));
+        return 'Writer checked. Writes reopened.';
+      case 'write':
+        if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 100)
+          throw new Error('Enter a note of up to 100 characters.');
+        if (s.generation !== body.generation) throw new Error('Destination changed. Review it again.');
+        return 'Saved note ' + unwrap(await api.write(body.text)) + '.';
+      case 'read':
+        if (!Number.isSafeInteger(body.id) || body.id < 1) throw new Error('Invalid note ID.');
+        return unwrap(await api.read(BigInt(body.id)));
+      default:
+        throw new Error('Unknown action.');
+    }
+  }
+  return { action, snapshot };
+}
+
+// Only bind to loopback. This single-user helper speaks to its own disposable
+// PocketIC instance. It cannot be pointed at another host or a mainnet target.
+export async function serve(session) {
+  let busy = false;
+  let host;
+  const server = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    function send(status, value) {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(value));
+    }
+    if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host))
+      return send(403, { error: 'Use the local demo URL.' });
+    if (req.method === 'GET' && files.has(req.url)) {
+      const [file, mime] = files.get(req.url);
+      res.writeHead(200, { 'Content-Type': mime + '; charset=utf-8' });
+      return res.end(readFileSync(new URL('../web/' + file, import.meta.url)));
+    }
+    if (req.method === 'GET' && req.url === '/api/state') {
+      try { return send(200, await session.snapshot()); }
+      catch { return send(503, { error: 'Cannot read the local coordinator.' }); }
+    }
+    if (req.method !== 'POST' || !req.url.startsWith('/api/')) return send(404, { error: 'Unknown path.' });
+    if (req.headers['x-kit-demo'] !== '1' || req.headers['content-type'] !== 'application/json')
+      return send(400, { error: 'Expected a dashboard request.' });
+
+    let data = '';
+    for await (const chunk of req.setEncoding('utf8')) {
+      if (data.length + chunk.length > 2048) return send(413, { error: 'Request too large.' });
+      data += chunk;
+    }
+    if (busy) return send(409, { error: 'Another action is running. Refresh to check the outcome.' });
+    busy = true;
+    try {
+      const result = await session.action(req.url.slice(5), JSON.parse(data));
+      send(200, { ...await session.snapshot(), result });
+    } catch (e) {
+      send(409, { error: e.message });
+    } finally {
+      busy = false;
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  host = '127.0.0.1:' + server.address().port;
+  return { url: 'http://' + host, close: () => new Promise(resolve => server.close(resolve)) };
+}

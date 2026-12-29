@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { local } from '../tools/kit.mjs';
+import { demoSession, serve } from '../tools/dashboard.mjs';
+
+test('dashboard connects a prepared canister once and reads both routes over HTTP', () =>
+  local(async pic => {
+    const { url, close } = await serve(await demoSession(pic));
+    try {
+      const post = (cmd, data) => fetch(url + '/api/' + cmd, {
+        method: 'POST', body: JSON.stringify(data),
+        headers: { 'content-type': 'application/json', 'x-kit-demo': '1', origin: url }
+      });
+      const first = await (await fetch(url + '/api/state')).json();
+      assert.equal(first.stores.length, 1);
+      const plan = { target: first.prepared, generation: first.generation };
+      const connected = await (await post('connect', plan)).json();
+      assert.equal(connected.writer, first.prepared, connected.error);
+      assert.equal((await post('connect', plan)).status, 409);
+      assert.equal((await post('write', { generation: first.generation, text: 'Stale' })).status, 409);
+      const { notes } = await (await post('write', { generation: connected.generation, text: 'Second' })).json();
+      assert.deepEqual(notes.map(n => n.home), [first.writer, first.prepared]);
+      for (const [i, expected] of ['A note on the first canister.', 'Second'].entries()) {
+        const { result } = await (await post('read', { id: notes[i].id })).json();
+        assert.equal(result, expected);
+      }
+    } finally { await close(); }
+  }));
+
+test('Chrome walks through a rotation under hold and reads both notes on mobile', {
+  skip: process.env.CHROME_PATH ? false : 'Set CHROME_PATH to run the optional browser test'
+}, () => local(async pic => {
+  const { url, close } = await serve(await demoSession(pic));
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    const click = name => page.getByRole('button', { name, exact: true }).click();
+    const visible = text => page.getByText(text, { exact: true }).waitFor({ state: 'visible' });
+    await page.locator('#writer', { hasText: 'Canister 1' }).waitFor();
+    await click('Pause writes');
+    await visible('Reopen writes');
+    await click('Connect canister');
+    await page.locator('#writer', { hasText: 'Canister 2' }).waitFor();
+    assert.equal(await page.locator('#write').isDisabled(), true);
+    await click('Reopen writes');
+    await visible('Pause writes');
+    await page.locator('textarea').fill('New destination');
+    await click('Write note');
+    await visible('Note 2');
+    await page.setViewportSize({ width: 360, height: 780 });
+    await click('Read note 1');
+    await visible('A note on the first canister.');
+    await click('Read note 2');
+    await page.locator('output', { hasText: 'New destination' }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await close();
+  }
+}));

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Canister Expansion Kit · Local demo</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap row">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+          <rect width="34" height="34" rx="10" fill="#152f38"/>
+          <path d="m6 22 11 6 11-6m-22-5 11 6 11-6" stroke="#72e0c0" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="m6 12 11-6 11 6-11 6z" fill="#f5fffc"/>
+        </svg>
+        Canister Expansion Kit
+      </div>
+      <div class="tools">
+        <span class="local">Local PocketIC</span>
+        <button id="refresh" type="button" aria-label="Refresh state" title="Refresh state">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="row heading">
+      <div>
+        <h1>Storage routing</h1>
+        <p>New notes go to the active writer. Existing notes stay on their original canister.</p>
+      </div>
+      <button type="button" id="maintenance" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="pause-icon" d="M8 6v12m8-12v12"/></svg>
+        <span>Pause writes</span>
+      </button>
+    </div>
+    <div id="held" class="notice" hidden>
+      <strong>Maintenance hold</strong> · You can still read notes and connect a canister.
+      Writes stay paused until you reopen them.
+    </div>
+    <p id="error" class="notice error" role="alert" hidden></p>
+    <p id="status" role="status">Checking the local canisters…</p>
+
+    <section class="routing panel" aria-label="Canister connection">
+      <div class="source">
+        <div class="caption"><span id="writer-label">Active writer</span><span id="generation"></span></div>
+        <h2 id="writer">Loading…</h2>
+        <code id="writer-id"></code>
+        <p id="writer-info"></p>
+      </div>
+      <div class="target">
+        <div class="caption" id="stage">Prepared target</div>
+        <h2 id="target">Loading…</h2>
+        <code id="target-id"></code>
+        <button id="connect" type="button" class="primary" disabled>
+          <span>Connect canister</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <form class="panel" id="compose">
+        <h2><label for="text">Write a note</label></h2>
+        <p id="destination"></p>
+        <textarea rows="3" name="text" id="text" maxlength="100" required
+          placeholder="Enter a sample note" aria-describedby="limit"></textarea>
+        <div class="row">
+          <span id="limit">100 characters max</span>
+          <button type="submit" id="write" disabled>Write note</button>
+        </div>
+      </form>
+
+      <section class="panel history" aria-labelledby="history-title">
+        <h2 id="history-title">Note history</h2>
+        <p>Read a note before and after switching writers to check its route.</p>
+        <div id="notes"></div>
+        <template id="note">
+          <div class="note">
+            <div class="row">
+              <div>
+                <strong></strong>
+                <span class="home"></span>
+                <code></code>
+              </div>
+              <button type="button">Read</button>
+            </div>
+            <output hidden></output>
+          </div>
+        </template>
+      </section>
+    </div>
+    <footer class="row">
+      <span>Use sample text only. Restarting the local demo clears all data.</span>
+      <a href="https://github.com/Oscar-Ivs/icp-canister-expansion-kit" rel="noreferrer">View on GitHub ↗</a>
+    </footer>
+  </main>
+</body>
+</html>
