@@ -3,7 +3,7 @@ import Principal "mo:core/Principal";
 import Image "Image";
 import Policy "Policy";
 
-// All state except the local execution lock survives ordinary upgrades.
+// The writer, pending connection, hold and note routes survive ordinary upgrades.
 // Only use disposable canisters and a trusted owner in this example.
 shared ({ caller = installer }) actor class Coordinator() = this {
   let owner = installer;
@@ -43,6 +43,10 @@ shared ({ caller = installer }) actor class Coordinator() = this {
   var notes : [Note] = [];
   var nextId = 1;
   transient var finishing = false;
+
+  // On first install held is false. On upgrade a restored hold needs a
+  // fresh review. Keep the original tickets so handback can still resume.
+  do { if (held) generation += 1 };
 
   func me() : Principal = Principal.fromActor(this);
   func worker(id : Principal) : Worker = actor (id.toText());

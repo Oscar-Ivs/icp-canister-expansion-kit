@@ -31,7 +31,13 @@ A generation is a revision of the routing and hold state. It can advance more th
 
 `Policy.reopenBlocker` explains what prevents reopening. It reports a changed generation together with any pending connection or already-open state. `Policy.mayReopen` keeps the same Boolean check for callers that only need a decision. The coordinator checks the policy before and after probing the writer. A new hold during that probe supersedes the earlier approval.
 
-The dashboard rejects a stale generation before sending a reopen update. A pending connection survives a coordinator upgrade. The dashboard's “Another action is running” message only means its local HTTP server is handling a request.
+The dashboard rejects a stale generation before sending a reopen update. The dashboard's “Another action is running” message only means its local HTTP server is handling a request.
+
+## Upgrades during a hold
+
+When a coordinator upgrade restores a hold, it advances the generation once. A request using the previous generation cannot reopen writes, even if the same writer is healthy. Read the current state, review the writer and explicitly reopen with the new generation. An upgrade while writes are open leaves the generation unchanged.
+
+Connection tickets identify the original installation. They stay fixed when the generation advances. This lets **Resume checks** finish a pending handback after an upgrade while the hold remains in effect.
 
 ## Interruptions
 
