@@ -29,6 +29,10 @@ A switch provides more room for new notes. It does not replicate or migrate old 
 
 A generation is a revision of the routing and hold state. It can advance more than once per switch. After an asynchronous call, the coordinator checks relevant state again before it commits a decision.
 
+`Policy.reopenBlocker` explains what prevents reopening. It reports a changed generation together with any pending connection or already-open state. `Policy.mayReopen` keeps the same Boolean check for callers that only need a decision. The coordinator checks the policy before and after probing the writer. A new hold during that probe supersedes the earlier approval.
+
+The dashboard rejects a stale generation before sending a reopen update. A pending connection survives a coordinator upgrade. The dashboard's “Another action is running” message only means its local HTTP server is handling a request.
+
 ## Interruptions
 
 - Closing a tab can lose a reply. Refresh the local dashboard before taking further action. If there is a pending target, **Resume checks** verifies that target without calling install again.

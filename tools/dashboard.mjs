@@ -66,7 +66,11 @@ export async function demoSession(pic, interrupted = false) {
         unwrap(await api.hold());
         return 'New writes paused.';
       case 'reopen':
-        if (s.generation !== body.generation) throw new Error('The hold changed. Review it again.');
+        if (s.generation !== body.generation) {
+          const next = s.pending ? 'A connection is pending. Resume checks before reopening writes.'
+            : s.held ? 'Review the current writer before reopening writes.' : 'Writes are already open.';
+          throw new Error('This tab is out of date. ' + next);
+        }
         unwrap(await api.reopen(BigInt(body.generation)));
         return 'Writer checked. Writes reopened.';
       case 'write':

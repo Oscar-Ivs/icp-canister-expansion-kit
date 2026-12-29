@@ -32,9 +32,18 @@ Open the local URL printed in the terminal. The demo starts with one note, one a
 | Read both notes | Each read contacts the original store. |
 | Check each canister | Each reports one note and its remaining local cycle balance. |
 
-Use **Prepare canister** to create another disposable target. For a maintenance exercise, select **Pause writes** before connecting it. You can still read notes. Only **Reopen writes** allows new notes again.
+Use **Prepare canister** to create another disposable target. You can still read notes while writes are paused.
 
 Use synthetic data. The dashboard runs as a single test owner on loopback. Stop it with Ctrl+C to discard the replica and its data.
+
+## Try reopening from an old tab
+
+1. Select **Pause writes**, then open the same local URL in a second tab. Both tabs should show the same writer and generation.
+2. Select **Connect canister** in the first tab. The writer changes and writes stay paused.
+3. Select **Reopen writes** in the second tab. It tells you the tab is out of date and refreshes the writer without retrying the action.
+4. Review the new writer and select **Reopen writes** again. The coordinator checks the writer before accepting new notes.
+
+If you see **Connection pending**, select **Resume checks** first. If another dashboard action is still running, wait for it to finish and refresh the state.
 
 ## Try an interrupted installation
 

@@ -161,18 +161,16 @@ shared ({ caller = installer }) actor class Coordinator() = this {
   public shared ({ caller }) func reopen(expected : Nat) : async Result<Nat> {
     if (caller != owner) return #err("Owner required");
     let ?job = current else return #err("No writer");
-    func valid() : Bool = Policy.mayReopen(held, expected, generation, pending != null);
-    if (not valid()) return #err("Cannot reopen in this state");
-    try {
-      switch (await* sample(job)) {
-        case (#err(reason)) return #err(reason);
-        case (#ok(_)) {}
-      };
-      if (not valid()) return #err("Writer or generation changed");
-      held := false;
-      generation += 1;
-      #ok(generation)
-    } catch _ { #err("Writer unavailable. Writes remain paused") }
+    func blocker() : ?Text = Policy.reopenBlocker(held, expected, generation, pending != null);
+    switch (blocker()) { case (?reason) return #err(reason); case null {} };
+    let result = try { await* sample(job) }
+      catch _ { #err("Writer unavailable. Writes remain paused") };
+    // Another owner action can supersede even a failed probe of the old writer.
+    switch (blocker()) { case (?reason) return #err(reason); case null {} };
+    switch (result) { case (#err(reason)) return #err(reason); case (#ok(_)) {} };
+    held := false;
+    generation += 1;
+    #ok(generation)
   };
 
   public shared ({ caller }) func write(text : Text) : async Result<Nat> {

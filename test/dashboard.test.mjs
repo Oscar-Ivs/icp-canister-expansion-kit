@@ -28,14 +28,15 @@ test('dashboard connects a prepared canister once and reads both routes over HTT
     } finally { await close(); }
   }));
 
-test('Chrome walks through a rotation under hold and reads both notes on mobile', {
+test('Chrome rejects a stale tab after rotation and reads both notes on mobile', {
   skip: process.env.CHROME_PATH ? false : 'Set CHROME_PATH to run the optional browser test'
 }, () => local(async pic => {
   const { url, close } = await serve(await demoSession(pic));
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url);
@@ -44,9 +45,30 @@ test('Chrome walks through a rotation under hold and reads both notes on mobile'
     await page.locator('#writer', { hasText: 'Canister 1' }).waitFor();
     await click('Pause writes');
     await visible('Reopen writes');
+    const stale = await context.newPage();
+    await stale.setViewportSize({ width: 360, height: 780 });
+    stale.on('pageerror', e => errors.push(e.message));
+    await stale.goto(url);
+    await stale.locator('#writer', { hasText: 'Canister 1' }).waitFor();
+    const reopen = stale.getByRole('button', { name: 'Reopen writes' });
+    await reopen.waitFor();
     await click('Connect canister');
     await page.locator('#writer', { hasText: 'Canister 2' }).waitFor();
     assert.equal(await page.locator('#write').isDisabled(), true);
+
+    // The old tab must refresh its view without replaying the rejected action.
+    const posts = [];
+    stale.on('request', req => {
+      if (req.method() === 'POST') posts.push(new URL(req.url()).pathname);
+    });
+    await reopen.click();
+    await stale.locator('#writer', { hasText: 'Canister 2' }).waitFor();
+    assert.match(await stale.getByRole('alert').innerText(), /out of date.*review the current writer/i);
+    assert.equal(await stale.locator('#write').isDisabled(), true);
+    assert.equal(await reopen.isEnabled(), true);
+    assert.equal((await (await fetch(url + '/api/state')).json()).held, true);
+    assert.deepEqual(posts, ['/api/reopen']);
+    assert.equal(await stale.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await click('Reopen writes');
     await visible('Pause writes');
     await page.locator('textarea').fill('New destination');
@@ -73,6 +95,9 @@ test('interrupted demo resumes only the displayed target and keeps the hold', ()
     const before = await session.snapshot();
     assert.equal(before.held, true);
     assert.ok(before.pending);
+    await assert.rejects(session.action('reopen', { generation: before.generation }), /pending.*resume checks/i);
+    await assert.rejects(session.action('reopen', { generation: before.generation - 1 }), /out of date.*pending/i);
+    assert.deepEqual(await session.snapshot(), before);
     await assert.rejects(session.action('resume', { target: before.writer }));
     await session.action('resume', { target: before.pending });
     const after = await session.snapshot();
@@ -82,4 +107,5 @@ test('interrupted demo resumes only the displayed target and keeps the hold', ()
     assert.match(await session.action('check', { target: before.writer }), /1 note .*local cycles/);
     await session.action('reopen', { generation: after.generation });
     assert.equal((await session.snapshot()).held, false);
+    await assert.rejects(session.action('reopen', { generation: after.generation }), /already open/i);
   }));
