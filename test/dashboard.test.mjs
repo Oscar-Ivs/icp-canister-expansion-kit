@@ -150,3 +150,25 @@ test('Chrome shows real writer counts, drain and rejoin on a narrow screen', {
     await close();
   }
 }));
+
+test('the multi demo starts with three writers and a fourth prepared target', () =>
+  local(async pic => {
+    const session = await demoSession(pic, false, true);
+    const initial = await session.snapshot();
+    assert.equal(initial.writers.length, 3);
+    assert.equal(initial.notes.length, 1);
+    assert.ok(initial.prepared);
+    await session.action('batch', { generation: initial.generation });
+    const before = await session.snapshot();
+    assert.deepEqual(before.writers.map(w => w.reserved), [5, 4, 4]);
+    await session.action('connect', { target: before.prepared, generation: before.generation });
+    const expanded = await session.snapshot();
+    assert.equal(expanded.writers[3].target, before.prepared);
+    assert.deepEqual(expanded.notes, before.notes);
+    await assert.rejects(session.action('drain', {
+      target: initial.writers[0].target, generation: before.generation
+    }), /changed/);
+    await session.action('batch', { generation: expanded.generation });
+    assert.deepEqual((await session.snapshot()).writers.map(w => w.reserved), [8, 7, 7, 3]);
+    assert.equal(await session.action('read', { id: 1 }), 'A note on the first canister.');
+  }));
