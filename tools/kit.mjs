@@ -7,6 +7,10 @@ export function coordinatorIDL({ IDL: I }) {
   const { Nat, Principal, Text, Bool, Record, Vec, Opt } = I;
   const status = Record({
     generation: Nat, held: Bool, writer: Opt(Principal), pending: Opt(Principal),
+    capacity: Nat, remaining: Nat, writers: Vec(Record({
+      target: Principal, mode: I.Variant({ active: I.Null, drained: I.Null, failed: I.Null }),
+      reserved: Nat, pending: Nat, cooldown: Nat
+    })),
     stores: Vec(Principal), notes: Vec(Record({ id: Nat, home: Principal }))
   });
   const change = (...args) => I.Func(args, [I.Variant({ ok: Nat, err: Text })], []);
@@ -15,6 +19,7 @@ export function coordinatorIDL({ IDL: I }) {
     checkStore: I.Func([Principal], [I.Variant({
       ok: Record({ count: Nat, cycles: Nat }), err: Text
     })], []),
+    enableMulti: change(Nat), drain: change(Principal, Nat), rejoin: change(Principal, Nat),
     begin: change(Principal, Nat), resume: change(Principal),
     hold: change(), reopen: change(Nat), write: change(Text),
     read: I.Func([Nat], [I.Variant({ ok: Text, err: Text })], [])

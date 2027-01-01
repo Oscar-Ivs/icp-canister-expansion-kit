@@ -1,7 +1,7 @@
 {
   "name": "icp-canister-expansion-kit",
-  "version": "0.1.0",
-  "description": "Connect a prepared ICP storage canister with a Motoko coordinator and a local PocketIC dashboard",
+  "version": "0.2.0",
+  "description": "Connect one or more storage writers with a Motoko coordinator and a local PocketIC dashboard",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,8 @@
   "scripts": {
     "check": "node tools/build.mjs",
     "test": "npm run check && node --test --test-concurrency=1 test/*.test.mjs",
-    "demo": "npm run check && node tools/demo.mjs"
+    "demo": "npm run check && node tools/demo.mjs",
+    "benchmark": "npm run check && node --test test/benchmark.test.mjs"
   },
   "devDependencies": {
     "@dfinity/pic": "0.25.0",

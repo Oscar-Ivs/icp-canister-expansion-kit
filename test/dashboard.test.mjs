@@ -109,3 +109,44 @@ test('interrupted demo resumes only the displayed target and keeps the hold', ()
     assert.equal((await session.snapshot()).held, false);
     await assert.rejects(session.action('reopen', { generation: after.generation }), /already open/i);
   }));
+
+test('Chrome shows real writer counts, drain and rejoin on a narrow screen', {
+  skip: process.env.CHROME_PATH ? false : 'Set CHROME_PATH to run the optional browser test'
+}, () => local(async pic => {
+  const { url, close } = await serve(await demoSession(pic));
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    const click = name => page.getByRole('button', { name, exact: true }).click();
+    const visible = text => page.getByText(text, { exact: true }).waitFor();
+    await click('Enable multi-writer mode');
+    await visible('1 eligible writer');
+    await click('Connect canister');
+    await visible('2 eligible writers');
+    await click('Prepare canister');
+    await click('Connect canister');
+    await visible('3 eligible writers');
+    await click('Write 12 samples');
+    await visible('Note 13');
+    const bars = page.locator('#pool progress');
+    assert.deepEqual(await bars.evaluateAll(nodes => nodes.map(n => n.value)), [5, 4, 4]);
+    await click('Drain Canister 1');
+    await visible('2 eligible writers');
+    await click('Write note');
+    await visible('Note 14');
+    assert.deepEqual(await bars.evaluateAll(nodes => nodes.map(n => n.value)), [5, 5, 4]);
+    await click('Read note 1');
+    await visible('A note on the first canister.');
+    await click('Rejoin Canister 1');
+    await visible('3 eligible writers');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await close();
+  }
+}));

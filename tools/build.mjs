@@ -35,8 +35,11 @@ function literal(bytes) {
 mo.write('src/Image.mo', 'module { public let wasm : Blob = ' + literal(store.wasm)
   + '; public let digest : Blob = ' + literal(store.digest) + ' }');
 load('src/Policy.mo');
+load('src/Pool.mo');
 build('Coordinator');
-load('test/Policy.mo');
-const checks = mo.run('test/Policy.mo');
-if (checks.result.error || checks.stderr) throw new Error(checks.stderr || String(checks.result.error));
-console.log('Motoko policy checks passed.');
+for (const path of ['test/Policy.mo', 'test/Pool.mo']) {
+  load(path);
+  const checks = mo.run(path);
+  if (checks.result.error || checks.stderr) throw new Error(checks.stderr || String(checks.result.error));
+  console.log(path, 'passed.');
+}
