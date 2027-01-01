@@ -38,21 +38,71 @@ function showNotes(readId) {
   }
 }
 
+function available(w) {
+  return w.mode === 'active' && w.reserved < state.capacity;
+}
+
+function space() {
+  if (!state) return 0;
+  if (!state.writers.length) return state.writer && !state.pending ? state.remaining : 0;
+  const free = state.writers.filter(available).reduce((n, w) => n + state.capacity - w.reserved, 0);
+  return Math.min(free, state.remaining);
+}
+
+function showWriters() {
+  const {writers, notes, generation, capacity, pending, held} = state;
+  const multi = writers.length > 0;
+  byId('multi').hidden = byId('multi-help').hidden = multi;
+  byId('multi').disabled = !state.writer || !!pending;
+  byId('pool').hidden = !multi;
+  if (!multi) return;
+  byId('batch').disabled = held || space() < 12;
+  byId('pool-summary').textContent = space() + ' slots available for new notes · ' +
+    capacity + ' slots per writer · ' + state.remaining + ' IDs left in this session';
+  byId('distribution').replaceChildren(...writers.map(w => {
+    const name = storeName(w.target);
+    const row = byId('member').content.cloneNode(true);
+    const active = w.mode === 'active';
+    const full = w.reserved >= capacity;
+    const count = notes.filter(n => n.home === w.target).length;
+    row.querySelector('strong').textContent = name;
+    row.querySelector('code').textContent = w.target;
+    row.querySelector('.member').classList.toggle('inactive', !available(w));
+    row.querySelector('.mode').textContent = !active ? (w.mode === 'failed' ? 'Check failed' : 'Drained')
+      : full ? 'Full' : w.cooldown ? 'Deprioritised' : 'Active';
+    row.querySelector('.load span').textContent = count + (count === 1 ? ' note' : ' notes') +
+      ' · ' + w.reserved + '/' + capacity + ' slots used' + (w.pending ? ' · ' + w.pending + ' pending' : '');
+    const bar = row.querySelector('progress');
+    bar.setAttribute('aria-label', name + ' slots used');
+    bar.max = capacity;
+    bar.value = w.reserved;
+    const button = row.querySelector('button');
+    button.textContent = active ? 'Drain' : 'Rejoin';
+    button.setAttribute('aria-label', button.textContent + ' ' + name);
+    button.disabled = !!pending || (active ? !writers.some(other => other !== w && available(other))
+      : full || w.pending > 0);
+    button.addEventListener('click', () => run(active ? 'drain' : 'rejoin', {target: w.target, generation}));
+    return row;
+  }));
+}
+
 function render(readId) {
   const {held, generation, stores, notes, writer, pending, prepared} = state;
   const limit = stores.length >= 6;
+  const multi = state.writers.length > 0;
+  const ready = state.writers.filter(available).length;
   const current = writer ? storeName(writer) : 'No writer';
   byId('held').hidden = !held;
   const toggle = byId('maintenance');
   toggle.querySelector('span').textContent = held ? 'Reopen writes' : 'Pause writes';
   byId('pause-icon').setAttribute('d', held ? 'M7 5l11 7-11 7z' : 'M8 6v12m8-12v12');
-  toggle.disabled = held && (!writer || !!pending);
-  byId('writer-label').textContent = held ? 'Selected writer · Paused' : 'Active writer';
+  toggle.disabled = held && ((!writer && !ready) || !!pending);
+  byId('writer-label').textContent = multi ? 'Multi-writer · Experimental' : held ? 'Selected writer · Paused' : 'Active writer';
   byId('generation').textContent = 'Generation ' + generation;
-  byId('writer').textContent = current;
-  byId('writer-id').textContent = writer || '';
+  byId('writer').textContent = multi ? ready + (ready === 1 ? ' eligible writer' : ' eligible writers') : current;
+  byId('writer-id').textContent = multi ? 'New canisters join the pool after verification.' : writer || '';
   const count = notes.filter(note => note.home === writer).length;
-  byId('writer-info').textContent = count + (count === 1 ? ' note here' : ' notes here')
+  byId('writer-info').textContent = (multi ? notes.length + ' saved in total' : count + (count === 1 ? ' note here' : ' notes here'))
     + ' · ' + stores.length + ' of 6 canisters connected';
 
   const connect = byId('connect');
@@ -70,10 +120,13 @@ function render(readId) {
 
   byId('destination').textContent = pending && held ? 'Select Resume checks before reopening writes.'
     : held ? 'Writes are paused.'
+    : !state.remaining ? 'Session limit reached. Restart to try again.'
+    : multi ? (ready ? 'The coordinator chooses an eligible writer.' : 'Rejoin a writer or connect a new canister.')
     : pending ? 'Finish the connection before writing.'
     : writer ? 'This will go to ' + current + '.' : 'Connect a canister first.';
   if (!edited) text.value = 'Sample note ' + (notes.length + 1);
-  byId('write').disabled = held || !!pending || !writer || !text.value.trim();
+  byId('write').disabled = held || !space() || !text.value.trim();
+  showWriters();
   byId('stores').replaceChildren(...stores.map(id => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -102,7 +155,11 @@ const messages = {
   check: 'Verifying the selected canister…',
   state: 'Checking the local canisters…',
   hold: 'Pausing writes…',
-  reopen: 'Checking the writer before reopening…',
+  reopen: 'Checking eligible writers before reopening…',
+  multi: 'Verifying the first writer…',
+  drain: 'Stopping new assignments…',
+  rejoin: 'Checking the returning writer…',
+  batch: 'Writing 12 sample notes…',
   connect: 'Connecting the prepared canister…',
   prepare: 'Preparing a local canister…',
   resume: 'Checking the pending connection…',
@@ -146,6 +203,9 @@ async function run(action, body = {}) {
   }
 }
 
+for (const action of ['multi', 'batch']) {
+  byId(action).addEventListener('click', () => run(action, {generation: state.generation}));
+}
 byId('refresh').addEventListener('click', () => run('state'));
 byId('maintenance').addEventListener('click', () => run(state.held ? 'reopen' : 'hold', {generation: state.generation}));
 byId('connect').addEventListener('click', () => {
@@ -155,7 +215,7 @@ byId('connect').addEventListener('click', () => {
 });
 text.addEventListener('input', () => {
   edited = true;
-  byId('write').disabled = busy || !state?.writer || state.held || !!state.pending || !text.value.trim();
+  byId('write').disabled = busy || !space() || state.held || !text.value.trim();
 });
 byId('compose').addEventListener('submit', event => {
   event.preventDefault();

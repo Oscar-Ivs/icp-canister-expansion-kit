@@ -5,6 +5,8 @@ You can suggest a test or improve a confusing step without writing Motoko.
 
 ## A first contribution
 
+Try `npm run demo -- --multi`, then `npm run benchmark`. The example uses a bounded linear scan and one slot per note. To propose a different policy, keep the single-writer control and compare equal and mixed payloads. Include the case where two writes compete for the last slot and preserve all earlier routes.
+
 - **Tests** — interrupt a store read during a switch and show which canister gets the request.
 - **Usability** — show when each store was last checked and mark stale observations. Keep the page free of background polling.
 - **Measurement** — run a fixed number of reads against one and then several stores. Report instructions, replica cycle debits and elapsed time separately. Include warm-up, sample size, setup costs and the PocketIC version.

@@ -1,0 +1,30 @@
+import P "../src/Pool";
+import Principal "mo:core/Principal";
+
+let a = P.member(Principal.fromBlob("\01"), 0);
+let b = P.member(Principal.fromBlob("\02"), 0);
+let c = P.member(Principal.fromBlob("\03"), P.capacity);
+let pool = [a, b, c];
+assert P.reserve([], 0, 0) == null;
+assert P.reserve(pool, 0, 1) == ?0;
+assert a.reserved == 1 and a.pending == 1;
+// Even if the cursor favours A, B has fewer outstanding calls.
+assert P.reserve(pool, 0, 2) == ?1;
+a.pending := 0;
+b.pending := 0;
+P.observe(a, P.slowNs - 1, 3);
+assert a.deferUntil == 0;
+P.observe(a, P.slowNs, 3);
+assert P.reserve(pool, 0, 3) == ?1;
+assert P.reserve(pool, 0, 4) == ?1;
+b.pending := 0;
+assert P.reserve(pool, 0, 5) == ?0;
+P.observe(a, P.slowNs, 6);
+b.mode := #drained;
+assert P.reserve(pool, 1, 6) == ?0;
+a.mode := #failed;
+assert P.reserve(pool, 0, 7) == null;
+let last = P.member(a.target, P.capacity - 1);
+assert P.reserve([last], 0, 1) == ?0;
+assert P.reserve([last], 0, 2) == null;
+assert last.reserved == P.capacity;

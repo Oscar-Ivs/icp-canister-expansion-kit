@@ -1,5 +1,7 @@
 import Array "mo:core/Array";
 import Principal "mo:core/Principal";
+import Time "mo:core/Time";
+import Pool "Pool";
 import Image "Image";
 import Policy "Policy";
 
@@ -42,6 +44,9 @@ shared ({ caller = installer }) actor class Coordinator() = this {
   var stores : [Receipt] = [];
   var notes : [Note] = [];
   var nextId = 1;
+  // Empty until the owner explicitly enables multi-writer mode.
+  var members : [Pool.Member] = [];
+  var cursor = 0;
   transient var finishing = false;
 
   // On first install held is false. On upgrade a restored hold needs a
@@ -76,14 +81,76 @@ shared ({ caller = installer }) actor class Coordinator() = this {
     try { await* sample(job) } catch _ { #err("Store unavailable") }
   };
 
+  type Writer = {
+    target : Principal; mode : Pool.Mode; reserved : Nat; pending : Nat; cooldown : Nat
+  };
+
   public shared query ({ caller }) func state() : async {
     generation : Nat; held : Bool; writer : ?Principal; stores : [Principal];
-    pending : ?Principal; notes : [Note]
+    pending : ?Principal; notes : [Note]; writers : [Writer]; capacity : Nat; remaining : Nat
   } {
     assert caller == owner;
     { generation; held; writer = do ? { current!.target };
       stores = stores.map(func(r : Receipt) : Principal { r.target });
-      pending = do ? { pending!.target }; notes }
+      pending = do ? { pending!.target }; notes;
+      capacity = Pool.capacity; remaining = Policy.maxNotes + 1 - nextId;
+      writers = members.map(func(m : Pool.Member) : Writer {
+        { target = m.target; mode = m.mode; reserved = m.reserved; pending = m.pending;
+          cooldown = if (m.deferUntil > nextId) m.deferUntil - nextId else 0 }
+      }) }
+  };
+
+  // Opt in once. Only the current store joins, never an old historical store.
+  // Refuse conversion if the single-writer session has any unresolved IDs.
+  public shared ({ caller }) func enableMulti(expected : Nat) : async Result<Nat> {
+    if (caller != owner) return #err("Owner required");
+    let ?job = current else return #err("Connect one single writer first");
+    if (expected != generation or pending != null) return #err("Refresh the connection plan");
+    let start = nextId;
+    let result = try { await* sample(job) } catch _ { return #err("Writer unavailable") };
+    if (expected != generation or nextId != start or nextId != notes.size() + 1)
+      return #err("Writes in progress or unresolved. Review the session");
+    let count = switch result {
+      case (#err(reason)) return #err(reason);
+      case (#ok(response)) response.count
+    };
+    if (count > Pool.capacity or count != notes.filter(func(n : Note) : Bool { n.home == job.target }).size())
+      return #err("Store does not fit the multi-writer demo. Start a fresh session");
+    members := [Pool.member(job.target, count)];
+    current := null;
+    generation += 1;
+    #ok(generation)
+  };
+
+  // Stop new placement only. Previously admitted writes keep their destination.
+  public shared ({ caller }) func drain(id : Principal, expected : Nat) : async Result<Nat> {
+    if (caller != owner) return #err("Owner required");
+    if (generation != expected or pending != null) return #err("Refresh the connection plan");
+    let ?m = members.find(func(w : Pool.Member) : Bool { w.target == id })
+      else return #err("Unknown writer");
+    if (m.mode != #active) return #err("Writer is already out of rotation");
+    let ?_ = members.find(func(w : Pool.Member) : Bool { w.target != id and Pool.eligible(w) }) else
+      return #err("Keep one other writer with space");
+    m.mode := #drained;
+    generation += 1;
+    #ok(generation)
+  };
+
+  public shared ({ caller }) func rejoin(id : Principal, expected : Nat) : async Result<Nat> {
+    if (caller != owner) return #err("Owner required");
+    if (generation != expected or pending != null) return #err("Refresh the connection plan");
+    let ?m = members.find(func(w : Pool.Member) : Bool { w.target == id })
+      else return #err("Unknown writer");
+    if (m.mode == #active or m.pending != 0 or m.reserved >= Pool.capacity)
+      return #err("Writer must be inactive, idle and have space");
+    let ?job = registered(id) else return #err("Unknown store");
+    let result = try { await* sample(job) } catch _ { return #err("Writer unavailable") };
+    if (expected != generation) return #err("Connection plan changed");
+    switch result { case (#err(reason)) return #err(reason); case (#ok(_)) {} };
+    m.deferUntil := 0;
+    m.mode := #active;
+    generation += 1;
+    #ok(generation)
   };
 
   // The dashboard calls begin then resume. Only begin ever issues install_code.
@@ -136,7 +203,8 @@ shared ({ caller = installer }) actor class Coordinator() = this {
       return #err("Handback unconfirmed");
     if (pending != ?job) return #err("Connection changed");
     stores := stores.concat([job]);
-    current := ?job;
+    if (members.size() == 0) current := ?job
+    else members := members.concat([Pool.member(id, 0)]);
     pending := null;
     generation += 1;
     // Deliberately preserve any maintenance hold, including one set mid-call.
@@ -164,14 +232,21 @@ shared ({ caller = installer }) actor class Coordinator() = this {
 
   public shared ({ caller }) func reopen(expected : Nat) : async Result<Nat> {
     if (caller != owner) return #err("Owner required");
-    let ?job = current else return #err("No writer");
     func blocker() : ?Text = Policy.reopenBlocker(held, expected, generation, pending != null);
     switch (blocker()) { case (?reason) return #err(reason); case null {} };
-    let result = try { await* sample(job) }
-      catch _ { #err("Writer unavailable. Writes remain paused") };
-    // Another owner action can supersede even a failed probe of the old writer.
-    switch (blocker()) { case (?reason) return #err(reason); case null {} };
-    switch (result) { case (#err(reason)) return #err(reason); case (#ok(_)) {} };
+    let candidates = switch current {
+      case (?job) [job.target];
+      case null members.filter(Pool.eligible).map(func(m : Pool.Member) : Principal { m.target })
+    };
+    if (candidates.size() == 0) return #err("No writer with space");
+    for (id in candidates.values()) {
+      let ?job = registered(id) else return #err("Unknown store");
+      let result = try { await* sample(job) }
+        catch _ { #err("Writer unavailable. Writes remain paused") };
+      // Recheck after every probe, even if the old writer failed.
+      switch (blocker()) { case (?reason) return #err(reason); case null {} };
+      switch (result) { case (#err(reason)) return #err(reason); case (#ok(_)) {} }
+    };
     held := false;
     generation += 1;
     #ok(generation)
@@ -179,20 +254,39 @@ shared ({ caller = installer }) actor class Coordinator() = this {
 
   public shared ({ caller }) func write(text : Text) : async Result<Nat> {
     if (caller != owner) return #err("Owner required");
-    if (held or pending != null) return #err("Writes paused");
+    if (held or (pending != null and members.size() == 0)) return #err("Writes paused");
     if (text.size() == 0 or text.size() > 100) return #err("Use 1 to 100 characters");
     if (nextId > Policy.maxNotes) return #err("Demo note limit reached");
-    let ?job = current else return #err("No writer");
-    // Capture the route and reserve an ID before yielding. Earlier writes may
-    // finish during a hold. A lost acknowledgement can leave a gap in the IDs.
-    let home = job.target;
+    // Select and charge before yielding. A pending target is never in members.
+    let (home, selected) : (Principal, ?Pool.Member) = switch current {
+      case (?job) (job.target, null);
+      case null {
+        let ?i = Pool.reserve(members, cursor, nextId) else return #err("No writer with space");
+        cursor := i + 1;
+        (members[i].target, ?members[i])
+      }
+    };
     let id = nextId;
     nextId += 1;
-    try {
-      if (not (await worker(home).put(id, text))) return #err("Store declined note");
-      notes := notes.concat([{ id; home }]);
-      #ok(id)
-    } catch _ { #err("Write unconfirmed") }
+    let started = Time.now();
+    let reply = try { ?(await worker(home).put(id, text)) } catch _ { null };
+    switch selected {
+      case null {};
+      case (?m) {
+        m.pending -= 1;
+        if (reply == ?true) Pool.observe(m, Time.now() - started, nextId)
+        else if (m.mode == #active) {
+          // A missing reply cannot prove the note was never stored. Keep
+          // the slot charged, isolate this writer and never replay elsewhere.
+          m.mode := #failed;
+          generation += 1
+        }
+      }
+    };
+    if (reply == null) return #err("Write unconfirmed");
+    if (reply == ?false) return #err("Store declined note");
+    notes := notes.concat([{ id; home }]);
+    #ok(id)
   };
 
   public shared ({ caller }) func read(id : Nat) : async Result<Text> {

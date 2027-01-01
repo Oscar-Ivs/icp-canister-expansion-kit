@@ -15,10 +15,14 @@ function unwrap(reply) {
   return reply.ok;
 }
 
-export async function demoSession(pic, interrupted = false) {
+export async function demoSession(pic, interrupted = false, multi = false) {
   const { api, connect, prepare } = await setup(pic);
   unwrap(await connect(await prepare()));
   unwrap(await api.write('A note on the first canister.'));
+  if (multi) {
+    unwrap(await api.enableMulti((await api.state()).generation));
+    for (let i = 0; i < 2; i++) unwrap(await connect(await prepare()));
+  }
   let prepared = await prepare();
   if (interrupted) {
     unwrap(await api.hold());
@@ -33,6 +37,11 @@ export async function demoSession(pic, interrupted = false) {
     return {
       generation: Number(s.generation), held: s.held, writer: first(s.writer),
       pending: first(s.pending), prepared: prepared?.toText() ?? null, stores,
+      writers: s.writers.map(w => ({
+        target: name(w.target), mode: Object.keys(w.mode)[0], reserved: Number(w.reserved),
+        pending: Number(w.pending), cooldown: Number(w.cooldown)
+      })),
+      capacity: Number(s.capacity), remaining: Number(s.remaining),
       notes: s.notes.map(n => ({ id: Number(n.id), home: name(n.home) }))
     };
   }
@@ -40,6 +49,27 @@ export async function demoSession(pic, interrupted = false) {
   async function action(command, body) {
     const s = await snapshot();
     switch (command) {
+      case 'multi':
+        if (s.generation !== body.generation) throw new Error('Review the current writer.');
+        unwrap(await api.enableMulti(BigInt(body.generation)));
+        return 'Multi-writer mode enabled for this session. Connect another canister to share writes.';
+      case 'drain':
+      case 'rejoin': {
+        if (body.generation !== s.generation) throw new Error('Writer list changed. Review it again.');
+        const target = (await api.state()).writers.find(w => name(w.target) === body.target)?.target;
+        if (!target) throw new Error('Choose a writer.');
+        unwrap(await api[command](target, BigInt(body.generation)));
+        return command === 'drain' ? 'Drained. Existing notes keep their routes.' : 'Writer verified and active.';
+      }
+      case 'batch': {
+        if (body.generation !== s.generation || !s.writers.length) throw new Error('Review the writer list.');
+        let saved = 0;
+        for (; saved < 12; saved++) {
+          const reply = await api.write('Batch sample ' + (s.notes.length + saved + 1));
+          if ('err' in reply) throw new Error('Saved ' + saved + ' of 12. ' + reply.err);
+        }
+        return 'Saved 12 notes. Select a note to check its original store.';
+      }
       case 'check': {
         const store = (await api.state()).stores.find(p => name(p) === body.target);
         if (!store) throw new Error('Choose a connected canister.');
@@ -72,7 +102,7 @@ export async function demoSession(pic, interrupted = false) {
           throw new Error('This tab is out of date. ' + next);
         }
         unwrap(await api.reopen(BigInt(body.generation)));
-        return 'Writer checked. Writes reopened.';
+        return 'Checks passed. Writes reopened.';
       case 'write':
         if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 100)
           throw new Error('Enter a note of up to 100 characters.');

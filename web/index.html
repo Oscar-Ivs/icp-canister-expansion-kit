@@ -32,7 +32,7 @@
     <div class="row heading">
       <div>
         <h1>Storage routing</h1>
-        <p>New notes go to the active writer. Existing notes stay on their original canister.</p>
+        <p>Choose where new notes go. Existing notes stay on their original canister.</p>
       </div>
       <button type="button" id="maintenance" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path id="pause-icon" d="M8 6v12m8-12v12"/></svg>
@@ -52,6 +52,8 @@
         <h2 id="writer">Loading…</h2>
         <code id="writer-id"></code>
         <p id="writer-info"></p>
+        <button id="multi" type="button" disabled>Enable multi-writer mode</button>
+        <small id="multi-help">Experimental · Restart the demo to return to single-writer mode.</small>
       </div>
       <div class="target">
         <div class="caption" id="stage">Prepared target</div>
@@ -62,6 +64,31 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
         </button>
       </div>
+    </section>
+
+    <section id="pool" class="panel" aria-labelledby="pool-title" hidden>
+      <div class="row">
+        <div>
+          <h2 id="pool-title">Writer distribution</h2>
+          <p id="pool-summary"></p>
+        </div>
+        <button id="batch" type="button" disabled>Write 12 samples</button>
+      </div>
+      <div id="distribution"></div>
+      <template id="member">
+        <div class="member">
+          <div>
+            <strong></strong> <span class="mode"></span>
+            <code></code>
+          </div>
+          <div class="load">
+            <span></span>
+            <progress></progress>
+          </div>
+          <button type="button"></button>
+        </div>
+      </template>
+      <p>Drain a writer to stop new assignments. Rejoin checks the store before it accepts more notes.</p>
     </section>
 
     <div class="workspace">
